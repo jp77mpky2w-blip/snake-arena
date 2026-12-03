@@ -145,9 +145,19 @@
     box-shadow:0 26px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.05)}
   .radio.show{display:block;animation:rin .18s ease}
   @keyframes rin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  .radio .rh{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .radio .rh{display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:move;user-select:none;-webkit-user-select:none}
+  .radio .rh b{flex:0 0 auto}
+  .radio .rh .mini{display:none;flex:1;min-width:0;font:600 10px/1 system-ui;color:#dcecff;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .radio.min{width:auto;min-width:168px;padding:9px 12px}
+  .radio.min .now,.radio.min .ctl,.radio.min .vol,.radio.min .stns,
+  .radio.min .emb,.radio.min ul,.radio.min .tip{display:none}
+  .radio.min .rh{margin-bottom:0}
+  .radio.min .rh .mini{display:block}
   .radio .rh b{font:700 10px/1 system-ui;letter-spacing:.28em;color:rgba(150,200,245,.6)}
-  .radio .rh button{background:none;border:0;color:rgba(160,205,240,.6);font-size:16px;cursor:pointer}
+  .radio .rh button{background:none;border:0;color:rgba(160,205,240,.6);font-size:16px;
+    cursor:pointer;padding:0 3px;line-height:1}
+  .radio .rh button:hover{color:#eaf7ff}
   .radio .now{font:600 12px/1.3 system-ui;color:#dceeff;margin-bottom:10px;min-height:16px;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .radio .ctl{display:flex;gap:8px;margin-bottom:12px}
@@ -444,7 +454,7 @@
 </div>
 
 <div class="radio" id="radio">
-  <div class="rh"><b>RADIO</b><button id="radio-close">×</button></div>
+  <div class="rh"><b>RADIO</b><span class="mini" id="radio-mini">未播放</span><button id="radio-min" title="最小化">—</button><button id="radio-close" title="关闭">×</button></div>
   <div class="stns" id="radio-stns"></div>
   <div class="now" id="radio-now">未选择歌曲</div>
   <div class="ctl">
@@ -661,6 +671,9 @@ let powerups = [];
 let cam = {x:0, y:0, zoom:1};
 let pointer = {x:0, y:0};
 let boostHeld = false;
+let boostDownAt = 0, boostBurst = 0;
+function boostStart(){ clearTimeout(boostBurst); boostBurst = 0; boostDownAt = performance.now(); if(!boostHeld){ boostHeld = true; sendInput(true); } }
+function boostEnd(){ boostDownAt = 0; if(boostHeld){ boostHeld = false; sendInput(true); } }
 let lastSend = 0, lastAng = null, lastBoost = false, lastSens = -1, inputSeq = 0;
 let rtt = 0, jitter = 0, snapRate = 0, snapCount = 0;
 let lastHead = {x:0, y:0};
@@ -991,25 +1004,32 @@ window.addEventListener('mousedown', e=>{
   if(e.button !== 0) return;
   if(settingsEl.classList.contains('show')) return;
   if(e.target && e.target.closest && e.target.closest('button')) return;
-  if(status === 'playing'){
-    boostHeld = true;
-    sendInput(true);
-  }
+  if(status === 'playing') boostStart();
 });
+/* 轻点（触控板 tap-to-click）：给一个短促加速脉冲，否则只持续一帧 */
+function boostRelease(){
+  const held = boostDownAt ? (performance.now() - boostDownAt) : 999;
+  if(status === 'playing' && held < 130){
+    clearTimeout(boostBurst);
+    boostBurst = setTimeout(boostEnd, 340);
+    return;
+  }
+  boostEnd();
+}
 /* 鼠标在窗口外松开时也要停下 */
-window.addEventListener('mouseleave', ()=>{ if(boostHeld){ boostHeld = false; sendInput(true); } });
-window.addEventListener('mouseup', ()=>{ if(boostHeld){ boostHeld = false; sendInput(true); } });
+window.addEventListener('mouseleave', ()=>{ clearTimeout(boostBurst); boostBurst = 0; boostEnd(); });
+window.addEventListener('mouseup', boostRelease);
 window.addEventListener('touchstart', e=>{
   const t = e.touches[0];
   if(t){ pointer.x = t.clientX; pointer.y = t.clientY; }
   if(settingsEl.classList.contains('show')) return;
-  if(status === 'playing'){ boostHeld = true; sendInput(true); }
+  if(status === 'playing') boostStart();
 }, {passive:true});
 window.addEventListener('touchmove', e=>{
   const t = e.touches[0];
   if(t){ pointer.x = t.clientX; pointer.y = t.clientY; }
 }, {passive:true});
-window.addEventListener('touchend', ()=>{ if(boostHeld){ boostHeld = false; sendInput(true); } }, {passive:true});
+window.addEventListener('touchend', boostRelease, {passive:true});
 window.addEventListener('keydown', e=>{
   if(e.code === 'Space'){
     e.preventDefault();
@@ -2164,6 +2184,10 @@ function radioRender(){
             escapeHtml(name) + '</li>';
   }
   radioListEl.innerHTML = html || '<li style="cursor:default;opacity:.5">music/ 文件夹是空的</li>';
+  if(radioMiniEl){
+    radioMiniEl.textContent = stIdx >= 0 ? STATIONS[stIdx].name
+      : (radioIdx >= 0 ? radioTracks[radioIdx].replace(/\.[^.]+$/, '') : '未播放');
+  }
   radioNowEl.textContent = stIdx >= 0
     ? ('合成电台 · ' + STATIONS[stIdx].name)
     : (radioIdx >= 0 ? radioTracks[radioIdx].replace(/\.[^.]+$/, '') : '未选择歌曲');
@@ -2270,6 +2294,60 @@ try{
 radioAudio.addEventListener('ended', function(){ radioPlay(radioIdx + 1); });
 radioAudio.addEventListener('play', radioRender);
 radioAudio.addEventListener('pause', radioRender);
+
+/* 拖动 + 最小化 + 记住位置 */
+const radioMiniEl = document.getElementById('radio-mini');
+let radioMin = false, rDrag = false, rDx = 0, rDy = 0;
+
+function radioSavePos(){
+  const r = radioEl.getBoundingClientRect();
+  try{ localStorage.setItem('arena_radio_pos', JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) })); }catch(e){}
+}
+function radioApplyPos(){
+  try{
+    const p = JSON.parse(localStorage.getItem('arena_radio_pos') || 'null');
+    if(p && isFinite(p.x) && isFinite(p.y)){
+      radioEl.style.left = p.x + 'px';
+      radioEl.style.top = p.y + 'px';
+      radioEl.style.right = 'auto';
+      radioEl.style.bottom = 'auto';
+    }
+  }catch(e){}
+}
+function radioSetMin(v){
+  radioMin = !!v;
+  radioEl.classList.toggle('min', radioMin);
+  document.getElementById('radio-min').textContent = radioMin ? '□' : '—';
+  try{ localStorage.setItem('arena_radio_min', radioMin ? '1' : '0'); }catch(e){}
+}
+radioApplyPos();
+try{ if(localStorage.getItem('arena_radio_min') === '1') radioSetMin(true); }catch(e){}
+document.getElementById('radio-min').addEventListener('click', function(e){
+  e.stopPropagation();
+  radioSetMin(!radioMin);
+});
+
+const radioHead = radioEl.querySelector('.rh');
+radioHead.addEventListener('pointerdown', function(e){
+  if(e.target.closest('button')) return;
+  const r = radioEl.getBoundingClientRect();
+  radioEl.style.left = r.left + 'px';
+  radioEl.style.top = r.top + 'px';
+  radioEl.style.right = 'auto';
+  radioEl.style.bottom = 'auto';
+  rDrag = true; rDx = e.clientX - r.left; rDy = e.clientY - r.top;
+  try{ radioHead.setPointerCapture(e.pointerId); }catch(err){}
+});
+radioHead.addEventListener('pointermove', function(e){
+  if(!rDrag) return;
+  const w = radioEl.offsetWidth, h = radioEl.offsetHeight;
+  const x = Math.max(4, Math.min(window.innerWidth - w - 4, e.clientX - rDx));
+  const y = Math.max(4, Math.min(window.innerHeight - Math.min(h, 60) - 4, e.clientY - rDy));
+  radioEl.style.left = x + 'px';
+  radioEl.style.top = y + 'px';
+});
+radioHead.addEventListener('pointerup', function(){ if(rDrag){ rDrag = false; radioSavePos(); } });
+radioHead.addEventListener('pointercancel', function(){ if(rDrag){ rDrag = false; radioSavePos(); } });
 
 radioBtn.addEventListener('click', function(){ radioEl.classList.toggle('show'); });
 document.getElementById('radio-close').addEventListener('click', function(){
