@@ -177,6 +177,10 @@
   .radio .emb input::placeholder{color:rgba(140,185,230,.35)}
   .radio .emb button{padding:8px 12px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:11px;
     color:#04212c;font-weight:700;background:linear-gradient(135deg,#2fb8ff,#4df3b8);border:0}
+  .radio .emb .emb-list{list-style:none;margin:0 0 8px;padding:0;max-height:236px;overflow:auto}
+  .radio .emb .emb-list li{padding:7px 9px;border-radius:8px;font:600 11px/1.2 system-ui;
+    color:rgba(200,225,250,.78);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .radio .emb .emb-list li:hover{background:rgba(80,160,230,.12)}
   .radio .emb .frame{border-radius:10px;overflow:hidden;background:rgba(0,0,0,.25)}
   .radio .emb .frame iframe{display:block;width:100%;border:0}
   .radio .tip{margin-top:9px;font:500 10px/1.5 system-ui;color:rgba(140,185,230,.45)}
@@ -456,6 +460,7 @@
       <input id="emb-url" placeholder="粘贴歌曲链接或歌曲 ID">
       <button id="emb-load">载入</button>
     </div>
+    <ul class="emb-list" id="emb-list"></ul>
     <div class="frame" id="emb-box"></div>
     <div style="font:500 10px/1.5 system-ui;color:rgba(140,185,230,.45);margin-top:7px">歌曲页 → 分享 → 复制链接。VIP/付费歌曲可能只播试听。</div>
   </div>
@@ -1291,6 +1296,25 @@ function drawZones(now){
 }
 
 const ORB_HUES = [45, 165, 320, 195, 85];
+/* 本地即时吃豆：头一碰到就立刻消失，不等服务器下一帧 */
+function eatOrbsLocal(){
+  if(!orbs.length) return;
+  let hx, hy, hr;
+  if(!localWorld && PRED.on && PRED.s){ hx = PRED.s.x; hy = PRED.s.y; hr = PRED.s.r; }
+  else{
+    const me = (snaps.length && snaps[snaps.length-1].d.s) ? snaps[snaps.length-1].d.s.find(function(x){ return x.id === myId; }) : null;
+    if(!me || !me.b || !me.b.length) return;
+    hx = me.b[0][0]; hy = me.b[0][1]; hr = me.r;
+  }
+  if(hr === undefined) return;
+  const reach = hr + 16;
+  for(let i=orbs.length-1;i>=0;i--){
+    const o = orbs[i];
+    const dx = o[0]-hx, dy = o[1]-hy;
+    if(dx*dx + dy*dy < reach*reach) orbs.splice(i,1);
+  }
+}
+
 function drawOrbs(){
   const z = cam.zoom, tm = performance.now();
   for(let i=0;i<orbs.length;i++){
@@ -1397,6 +1421,25 @@ function drawSnakeSafe(s, isMe, dt){
       console.error('皮肤绘制出错（已隔离，不影响画面）：', s && s.sk, err);
     }
   }
+}
+
+/* 远端蛇的渲染平滑：把线插结果做一次指数滤波，消掉 40Hz 台阶 */
+const SMOOTH = Object.create(null);
+function smoothBody(s, dt){
+  if(!s.b || s.b.length < 2) return s.b;
+  const n = s.b.length;
+  let cur = SMOOTH[s.id];
+  if(!cur || cur.length !== n){
+    cur = s.b.map(function(p){ return [p[0], p[1]]; });
+    SMOOTH[s.id] = cur;
+    return cur;
+  }
+  const k = 1 - Math.exp(-dt * 26);   // 时间常数约 38ms
+  for(let i=0;i<n;i++){
+    cur[i][0] += (s.b[i][0] - cur[i][0]) * k;
+    cur[i][1] += (s.b[i][1] - cur[i][1]) * k;
+  }
+  return cur;
 }
 
 function drawSnake(s, isMe, dt){
@@ -1593,6 +1636,7 @@ function render(list, now, dt){
 
   drawGrid();
   drawZones(now);
+  eatOrbsLocal();
   drawOrbs();
   drawPowerups(now);
 
@@ -1622,8 +1666,9 @@ function render(list, now, dt){
     const it = list[i];
     if(it.d || !it.b || it.b.length < 2) continue;
     if(it.id === myId){ me = it; continue; }
-    if(!snakeVisible(it.b)) continue;
-    drawSnakeSafe(it, false, dt);
+    const sb = smoothBody(it, dt);
+    if(!snakeVisible(sb)) continue;
+    drawSnakeSafe(Object.assign({}, it, { b: sb }), false, dt);
   }
   if(me){
     let drawMe = me;
@@ -2144,6 +2189,17 @@ fetch('/music/list').then(function(r){ return r.json(); }).then(function(d){
 radioRenderStns();
 
 /* ---------- 网易云外链播放器 ---------- */
+/* 默认歌单：{ name: '显示名', id: '网易云歌曲ID' } */
+const NETEASE_LIST = [
+  { name: 'Super Mega Gay',            id: '3462300238' },
+  { name: 'A Pretty Good Day',         id: '3462300226' },
+  { name: 'Amazing Nipple',            id: '3462300227' },
+  { name: 'Apple at Breakfast',        id: '3462299284' },
+  { name: 'Belly Button Bluetooth',    id: '3462300229' },
+  { name: 'I Trip On Them',            id: '3462300233' },
+  { name: 'Nice to Meet You, Roach',   id: '3462299291' },
+  { name: 'The Forest of My Soul',     id: '3462299296' }
+];
 function neteaseId(v){
   const t = String(v || '').trim();
   const m = t.match(/[?&]id=(\d+)/) || t.match(/\/song\/(\d+)/) || t.match(/^(\d{4,})$/);
@@ -2166,6 +2222,20 @@ function embLoad(id){
   box.appendChild(f);
   try{ localStorage.setItem('arena_emb', id); }catch(e){}
 }
+function embRenderList(){
+  const el = document.getElementById('emb-list');
+  if(!el) return;
+  if(!NETEASE_LIST.length){
+    el.innerHTML = '<li style="cursor:default;opacity:.45">还没有默认曲目</li>';
+    return;
+  }
+  let html = '';
+  for(let i=0;i<NETEASE_LIST.length;i++){
+    const t = NETEASE_LIST[i];
+    html += '<li data-emb="' + i + '">' + escapeHtml(t.name) + '</li>';
+  }
+  el.innerHTML = html;
+}
 function embLoadFromInput(){
   const inp = document.getElementById('emb-url');
   const id = neteaseId(inp && inp.value);
@@ -2175,10 +2245,23 @@ function embLoadFromInput(){
   radioRender();
   embLoad(id);
 }
+document.getElementById('emb-list').addEventListener('click', function(e){
+  const li = e.target.closest('li[data-emb]');
+  if(!li) return;
+  const t = NETEASE_LIST[+li.getAttribute('data-emb')];
+  if(!t) return;
+  const inp = document.getElementById('emb-url');
+  if(inp) inp.value = 'https://music.163.com/song?id=' + t.id;
+  try{ radioStopSynth(); }catch(err){}
+  try{ radioAudio.pause(); }catch(err){}
+  radioRender();
+  embLoad(t.id);
+});
 document.getElementById('emb-load').addEventListener('click', embLoadFromInput);
 document.getElementById('emb-url').addEventListener('keydown', function(e){
   if(e.key === 'Enter') embLoadFromInput();
 });
+embRenderList();
 try{
   const lastEmb = localStorage.getItem('arena_emb');
   if(lastEmb){ const inp = document.getElementById('emb-url'); if(inp) inp.value = lastEmb; }
