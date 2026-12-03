@@ -679,7 +679,8 @@ let zones = [];
 let ftAcc = 0, ftN = 0;
 let perfOn = /[?&]perf=1/.test(location.search);
 let fpsCount = 0, fpsTime = 0, fpsShow = 0;
-let snapGap = 66;
+let snapGap = 33;
+let snapJitter = 0;
 let predEnabled = /[?&]pred=1/.test(location.search);
 try{ if(localStorage.getItem('arena_pred') === '1') predEnabled = true; }catch(e){}
 const SIM_STEP = 1/120;   // 模拟步长：120Hz，配合渲染插值
@@ -801,7 +802,15 @@ function openWs(mode, isReconnect){
     let d;
     try { d = JSON.parse(ev.data); } catch(e){ return; }
     if(d.type === 'pong'){
-      if(d.t){ const r = performance.now() - d.t; rtt = rtt ? rtt*0.8 + r*0.2 : r; }
+      if(d.t){
+        const r = performance.now() - d.t;
+        if(rtt > 0){
+          jitter = jitter * 0.7 + Math.abs(r - rtt) * 0.3;   // 抖动 = 相邻样本偏差
+          rtt = rtt * 0.8 + r * 0.2;
+        }else{
+          rtt = r;
+        }
+      }
       return;
     }
     if(d.type === 'welcome'){
@@ -867,7 +876,10 @@ function ingest(d){
   const prevAt = snaps.length ? snaps[snaps.length-1].at : 0;
   if(prevAt){
     const gap = atNow - prevAt;
-    if(gap > 4 && gap < 400) snapGap = snapGap*0.85 + gap*0.15;
+    if(gap > 4 && gap < 400){
+    snapGap = snapGap*0.85 + gap*0.15;
+    snapJitter = snapJitter*0.9 + Math.abs(gap - snapGap)*0.1;   // 间隔抖动
+  }
   }
   snapCount++;
   snaps.push({ at: atNow, d });
@@ -1185,7 +1197,8 @@ function sample(now){
       return out;
     }
   }
-  const delay = localWorld ? 0 : Math.min(110, Math.max(45, snapGap*1.15));
+  // 缓冲 = 一个快照间隔 + 2.2 倍抖动；网络稳就贴近 35ms，抖了就自动加大
+  const delay = localWorld ? 0 : Math.min(150, Math.max(36, snapGap*1.05 + snapJitter*2.2));
   const target = now - delay;
   let i = -1;
   for(let k=0;k<snaps.length;k++){
@@ -5253,9 +5266,7 @@ function stopPerfReport(){ if(perfTimer){ clearInterval(perfTimer); perfTimer = 
 
 setInterval(function(){
   if(status !== 'playing' || !ws || ws.readyState !== 1) return;
-  const prev = rtt;
   try { ws.send(JSON.stringify({ type:'ping', t: performance.now() })); } catch(e){}
-  if(prev) jitter = jitter*0.9;
 }, 2000);
 
 function perfSnapshot(){

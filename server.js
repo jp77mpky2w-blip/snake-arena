@@ -233,15 +233,18 @@ server.on('upgrade', (req, socket) => {
 
 /* ---------------- 游戏循环 ---------------- */
 let tickCount = 0;
+let sendIdx = 0;
 setInterval(() => {
   for (const key of Object.keys(worlds)) {
     try { Game.update(worlds[key], 1 / 60); } catch (e) { console.error('模拟出错:', key, e); }
   }
 
   tickCount++;
-  if (tickCount % 2 !== 0) return;              // 30Hz 快照（带宽优化后可承受）
+  if (tickCount % 3 === 0) return;              // 40Hz 快照（跳 1/3，另 2/3 都发）
 
-  const includeOrbs = tickCount % 30 === 0;     // 2Hz 光点
+  // 光点用独立计数器，避免和 40Hz 的跳帧规则互相干扰
+  sendIdx++;
+  const includeOrbs = (sendIdx % 14 === 0);      // 40 / 14 ≈ 2.9 Hz
   const groups = {};
 
   for (const [id, c] of clients) {
