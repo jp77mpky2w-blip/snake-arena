@@ -488,49 +488,19 @@
 <div class="radio" id="radio">
   <div class="rh"><b>RADIO</b><span class="mini" id="radio-mini">未播放</span><button id="radio-min" title="最小化">—</button><button id="radio-close" title="关闭">×</button></div>
 
-  <div class="tabs">
-    <button class="tab on" data-tab="mix">合成</button>
-    <button class="tab" data-tab="list">歌单</button>
-    <button class="tab" data-tab="vip">高雅音乐</button>
-  </div>
+  <div class="stns" id="radio-stns"></div>
+  <div class="hint2">实时合成，不需要任何文件</div>
 
-  <div class="pane" id="pane-mix">
-    <div class="stns" id="radio-stns"></div>
-    <div class="hint2">实时合成，不需要任何音频文件</div>
-  </div>
-
-  <div class="pane" id="pane-list" style="display:none">
-    <div class="modes-row" id="pl-modes">
-      <button class="mbtn on" data-plmode="seq">顺序</button>
-      <button class="mbtn" data-plmode="rand">随机</button>
-      <button class="mbtn" data-plmode="one">单曲</button>
-    </div>
-    <ul class="pl" id="pl-list"></ul>
-    <textarea id="pl-input" placeholder="每行一个：歌名 | 链接&#10;也可以只贴链接或歌曲 ID"></textarea>
-    <div class="btns2">
-      <button id="pl-add">添加</button>
-      <button id="pl-all">全选</button>
-      <button id="pl-del">删除选中</button>
-      <button id="pl-export">导出 Word</button>
-    </div>
-    <div class="hint2">歌单存在本机，清缓存或换设备会丢；建议用「导出 Word」备份。</div>
-  </div>
-
-  <div class="pane" id="pane-vip" style="display:none">
-    <div class="row">
+  <div class="lockbox">
+    <div class="lab">高雅音乐</div>
+    <div class="row" id="vip-row">
       <input id="vip-pass" type="password" placeholder="输入密码">
       <button id="vip-open">解锁</button>
     </div>
     <ul class="pl" id="vip-list"></ul>
-    <div class="hint2">密码与管理员密码相同。解锁后可一键加入歌单。</div>
+    <div class="frame" id="vip-frame"></div>
   </div>
 
-  <div class="now" id="radio-now">未选择歌曲</div>
-  <div class="ctl">
-    <button id="radio-prev">◀</button>
-    <button id="radio-play" class="play">播放</button>
-    <button id="radio-next">▶</button>
-  </div>
   <div class="vol"><span>音量</span><input type="range" id="radio-vol" min="0" max="100" value="70"></div>
 </div>
 
@@ -2201,74 +2171,24 @@ function radioPlayStation(i){
   radioRender();
 }
 
-/* ---------- 电台：合成 / 歌单 / 高雅音乐 ---------- */
+/* ---------- 电台：合成频道 + 高雅音乐（密码） ---------- */
 const radioEl = document.getElementById('radio');
-const radioNowEl = document.getElementById('radio-now');
-const radioPlayEl = document.getElementById('radio-play');
-const radioVolEl = document.getElementById('radio-vol');
 const radioBtn = document.getElementById('btn-radio');
+const radioVolEl = document.getElementById('radio-vol');
 const radioMiniEl = document.getElementById('radio-mini');
-const plListEl = document.getElementById('pl-list');
 const vipListEl = document.getElementById('vip-list');
+const vipFrameEl = document.getElementById('vip-frame');
 
-const radioAudio = new Audio();
-radioAudio.preload = 'metadata';
+const radioAudio = new Audio();     // 合成引擎需要（暂停本地播放用）
+radioAudio.preload = 'none';
 
 let radioVolume = 0.7;
 try{ const v = localStorage.getItem('arena_vol'); if(v !== null) radioVolume = Math.max(0, Math.min(1, +v)); }catch(e){}
 radioVolEl.value = Math.round(radioVolume * 100);
 radioAudio.volume = radioVolume;
 
-let PL = [];              // { id, name, src, on, sel }
-let PLMode = 'seq';       // seq | rand | one
-let PLIdx = -1;
 let vipTracks = [];
 let radioMin = false, rDrag = false, rDx = 0, rDy = 0;
-
-function plSave(){
-  try{
-    localStorage.setItem('arena_pl', JSON.stringify(PL.map(function(t){ return { id:t.id, name:t.name, src:t.src||'', on:t.on!==false }; })));
-    localStorage.setItem('arena_plmode', PLMode);
-  }catch(e){}
-}
-function plLoad(){
-  try{
-    const raw = localStorage.getItem('arena_pl');
-    if(raw){
-      PL = (JSON.parse(raw) || []).map(function(t){
-        return { id:String(t.id), name:t.name || ('网易云 ' + t.id), src:t.src || '', on:t.on !== false, sel:false };
-      });
-    }
-    const m = localStorage.getItem('arena_plmode');
-    if(m === 'seq' || m === 'rand' || m === 'one') PLMode = m;
-  }catch(e){ PL = []; }
-}
-
-function neteaseId(v){
-  const t = String(v || '').trim();
-  const m = t.match(/[?&]id=(\d+)/) || t.match(/\/song\/(\d+)/) || t.match(/^(\d{4,})$/);
-  return m ? m[1] : '';
-}
-function plSrc(t){
-  if(t.src) return t.src;
-  return '/music/stream?id=' + encodeURIComponent(t.id);
-}
-
-function plRender(){
-  if(!plListEl) return;
-  let html = '';
-  for(let i=0;i<PL.length;i++){
-    const t = PL[i];
-    html += '<li class="' + (i === PLIdx ? 'cur ' : '') + (t.on === false ? 'off' : '') + '" data-i="' + i + '">' +
-      '<input type="checkbox" class="sel" data-sel="' + i + '"' + (t.sel ? ' checked' : '') + '>' +
-      '<span class="nm" data-play="' + i + '">' + escapeHtml(t.name) + '</span>' +
-      '<button class="mini-btn" data-toggle="' + i + '">' + (t.on === false ? '🔇' : '🔊') + '</button>' +
-      '<button class="mini-btn" data-del="' + i + '">×</button></li>';
-  }
-  plListEl.innerHTML = html || '<li style="opacity:.45;cursor:default">歌单是空的，下面粘贴链接添加</li>';
-  const mb = document.querySelectorAll('#pl-modes .mbtn');
-  for(let i=0;i<mb.length;i++) mb[i].classList.toggle('on', mb[i].getAttribute('data-plmode') === PLMode);
-}
 
 function radioRenderStns(){
   const el = document.getElementById('radio-stns');
@@ -2282,163 +2202,46 @@ function radioRenderStns(){
 }
 
 function radioRender(){
-  const playing = (stIdx >= 0) || !radioAudio.paused;
-  radioPlayEl.textContent = playing ? '停止' : '播放';
+  const playing = stIdx >= 0;
   radioBtn.classList.toggle('on', playing);
-  const name = (stIdx >= 0)
-    ? ('合成 · ' + STATIONS[stIdx].name)
-    : (PLIdx >= 0 && PL[PLIdx] ? PL[PLIdx].name : '未选择歌曲');
-  radioNowEl.textContent = name;
-  if(radioMiniEl) radioMiniEl.textContent = name;
-  plRender();
+  if(radioMiniEl) radioMiniEl.textContent = playing ? ('合成 · ' + STATIONS[stIdx].name) : '未播放';
 }
 
-function plPlay(i){
-  if(!PL.length) return;
-  i = ((i % PL.length) + PL.length) % PL.length;
-  PLIdx = i;
-  const t = PL[i];
-  radioStopSynth();
-  radioAudio.src = plSrc(t);
-  radioAudio.muted = muted;
-  radioAudio.play().catch(function(){});
-  plRender();
-  radioRender();
-  try{ localStorage.setItem('arena_plidx', String(i)); }catch(e){}
+function vipStopFrame(){
+  if(vipFrameEl) vipFrameEl.innerHTML = '';
 }
-
-/* dir: 1 下一首 / -1 上一首 */
-function plAdvanced(dir){
-  const n = PL.length;
-  if(!n) return;
-  if(PLMode === 'one' && PLIdx >= 0){ plPlay(PLIdx); return; }
-  if(PLMode === 'rand' && n > 1){
-    for(let k=0;k<24;k++){
-      const j = Math.floor(Math.random()*n);
-      if(j !== PLIdx && PL[j] && PL[j].on !== false){ plPlay(j); return; }
-    }
-  }
-  for(let step=1; step<=n; step++){
-    const j = ((PLIdx + dir*step) % n + n) % n;
-    if(PL[j] && PL[j].on !== false){ plPlay(j); return; }
-  }
-  radioAudio.pause();
-}
-
-function plAddFromText(){
-  const box = document.getElementById('pl-input');
-  const lines = String(box.value || '').split('\n').map(function(x){ return x.trim(); }).filter(Boolean);
-  let added = 0;
-  for(let li=0; li<lines.length; li++){
-    let line = lines[li], name = '';
-    const bar = line.indexOf('|');
-    if(bar >= 0){ name = line.slice(0, bar).trim(); line = line.slice(bar + 1).trim(); }
-    if(!line) continue;
-    if(/^https?:/i.test(line)){
-      const id = neteaseId(line);
-      if(id){
-        PL.push({ id: id, name: name || ('网易云 ' + id), src:'', on:true, sel:false });
-        added++;
-      }else{
-        PL.push({ id: 'u' + Date.now() + added, name: name || decodeURIComponent(line.split('/').pop() || line),
-                  src: line, on:true, sel:false });
-        added++;
-      }
-    }else{
-      const id = neteaseId(line);
-      if(id){ PL.push({ id: id, name: name || ('网易云 ' + id), src:'', on:true, sel:false }); added++; }
-    }
-  }
-  if(added){
-    box.value = '';
-    plSave(); plRender();
-    toast('添加了 ' + added + ' 首');
-  }else{
-    toast('没认出链接，格式：歌名 | 链接');
-  }
-}
-
-function plExport(){
-  const chosen = PL.filter(function(t){ return t.sel; });
-  const list = chosen.length ? chosen : PL;
-  if(!list.length){ toast('歌单是空的'); return; }
-  let rows = '';
-  for(let i=0;i<list.length;i++){
-    const t = list[i];
-    const link = t.src ? t.src : ('https://music.163.com/song?id=' + t.id);
-    rows += '<p style="font:14px/1.8 PingFang SC,Microsoft YaHei,sans-serif">' +
-            (i+1) + '. ' + escapeHtml(t.name) + ' — ' + link + '</p>';
-  }
-  const html = '<html><head><meta charset="utf-8"><title>高雅音乐</title></head><body>' +
-    '<h2 style="font:700 20px/1.6 PingFang SC,Microsoft YaHei,sans-serif">高雅音乐 · 歌单</h2>' +
-    '<p style="font:12px/1.6 PingFang SC,Microsoft YaHei,sans-serif;color:#888">导出时间 ' +
-    new Date().toLocaleString() + ' · 共 ' + list.length + ' 首</p>' + rows + '</body></html>';
-  const blob = new Blob(['\ufeff' + html], { type: 'application/msword' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '高雅音乐.doc';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1200);
-  toast('已导出 ' + list.length + ' 首');
-}
-
-/* ---- 歌单交互 ---- */
-plListEl.addEventListener('click', function(e){
-  const t = e.target;
-  if(t.matches('input[data-sel]')){
-    const i = +t.getAttribute('data-sel');
-    if(PL[i]) PL[i].sel = t.checked;
-    return;
-  }
-  if(t.hasAttribute('data-play')){
-    plPlay(+t.getAttribute('data-play'));
-    return;
-  }
-  if(t.hasAttribute('data-toggle')){
-    const i = +t.getAttribute('data-toggle');
-    if(PL[i]){ PL[i].on = (PL[i].on === false); plSave(); plRender(); }
-    return;
-  }
-  if(t.hasAttribute('data-del')){
-    const i = +t.getAttribute('data-del');
-    PL.splice(i, 1);
-    if(PLIdx >= PL.length) PLIdx = PL.length - 1;
-    plSave(); plRender(); radioRender();
-  }
-});
-document.getElementById('pl-modes').addEventListener('click', function(e){
-  const b = e.target.closest('[data-plmode]');
-  if(!b) return;
-  PLMode = b.getAttribute('data-plmode');
-  plSave(); plRender();
-});
-document.getElementById('pl-add').addEventListener('click', plAddFromText);
-document.getElementById('pl-all').addEventListener('click', function(){
-  const all = PL.every(function(t){ return t.sel; });
-  PL.forEach(function(t){ t.sel = !all; });
-  plRender();
-});
-document.getElementById('pl-del').addEventListener('click', function(){
-  const n = PL.filter(function(t){ return t.sel; }).length;
-  if(!n){ toast('先勾选要删除的歌曲'); return; }
-  PL = PL.filter(function(t){ return !t.sel; });
-  if(PLIdx >= PL.length) PLIdx = PL.length - 1;
-  plSave(); plRender(); radioRender();
-  toast('删除了 ' + n + ' 首');
-});
-document.getElementById('pl-export').addEventListener('click', plExport);
-
-/* ---- 高雅音乐 ---- */
 function vipRender(){
+  if(!vipListEl) return;
+  if(!vipTracks.length){
+    vipListEl.innerHTML = '<li style="opacity:.45;cursor:default">输入密码解锁</li>';
+    return;
+  }
   let html = '';
   for(let i=0;i<vipTracks.length;i++){
-    const t = vipTracks[i];
-    html += '<li><span class="nm">' + escapeHtml(t.name) + '</span>' +
-            '<button class="mini-btn" data-vipadd="' + i + '">＋</button></li>';
+    html += '<li data-vip="' + i + '"><span class="nm">' + escapeHtml(vipTracks[i].name) + '</span></li>';
   }
-  vipListEl.innerHTML = html || '<li style="opacity:.45;cursor:default">锁着，输入密码解锁</li>';
+  vipListEl.innerHTML = html;
 }
+function vipPlay(i){
+  const t = vipTracks[i];
+  if(!t || !vipFrameEl) return;
+  vipStopFrame();
+  radioStopSynth();
+  radioRender();
+  const f = document.createElement('iframe');
+  f.width = '100%';
+  f.height = '86';
+  f.frameBorder = '0';
+  f.allow = 'autoplay';
+  f.src = 'https://music.163.com/outchain/player?type=2&id=' + encodeURIComponent(t.id) + '&auto=1&height=86';
+  vipFrameEl.appendChild(f);
+  const li = vipListEl.querySelector('li[data-vip="' + i + '"]');
+  const all = vipListEl.querySelectorAll('li');
+  for(let k=0;k<all.length;k++) all[k].classList.remove('on');
+  if(li) li.classList.add('on');
+  if(radioMiniEl) radioMiniEl.textContent = t.name;
+}
+
 document.getElementById('vip-open').addEventListener('click', function(){
   const key = document.getElementById('vip-pass').value.trim();
   if(!key){ toast('先输入密码'); return; }
@@ -2448,52 +2251,25 @@ document.getElementById('vip-open').addEventListener('click', function(){
   }).then(function(d){
     vipTracks = (d && d.list) || [];
     vipRender();
-    toast('解锁成功 · ' + vipTracks.length + ' 首');
+    toast(vipTracks.length ? ('解锁成功 · ' + vipTracks.length + ' 首') : '密码对了，但曲库是空的');
   }).catch(function(){ toast('密码不对'); });
 });
 document.getElementById('vip-pass').addEventListener('keydown', function(e){
   if(e.key === 'Enter') document.getElementById('vip-open').click();
 });
 vipListEl.addEventListener('click', function(e){
-  const b = e.target.closest('[data-vipadd]');
+  const li = e.target.closest('li[data-vip]');
+  if(li) vipPlay(+li.getAttribute('data-vip'));
+});
+
+document.getElementById('radio-stns').addEventListener('click', function(e){
+  const b = e.target.closest('button[data-st]');
   if(!b) return;
-  const t = vipTracks[+b.getAttribute('data-vipadd')];
-  if(!t) return;
-  if(PL.some(function(x){ return String(x.id) === String(t.id); })){ toast('已经在歌单里了'); return; }
-  PL.push({ id: String(t.id), name: t.name, src:'', on:true, sel:false });
-  plSave(); plRender();
-  toast('已加入歌单');
+  const i = +b.getAttribute('data-st');
+  if(i === stIdx){ radioStopSynth(); radioRender(); }
+  else { vipStopFrame(); radioPlayStation(i); }
 });
 
-/* ---- 标签页 ---- */
-document.querySelector('.radio .tabs').addEventListener('click', function(e){
-  const b = e.target.closest('.tab');
-  if(!b) return;
-  const name = b.getAttribute('data-tab');
-  const tabs = document.querySelectorAll('.radio .tab');
-  for(let i=0;i<tabs.length;i++) tabs[i].classList.toggle('on', tabs[i] === b);
-  document.getElementById('pane-mix').style.display = name === 'mix' ? 'block' : 'none';
-  document.getElementById('pane-list').style.display = name === 'list' ? 'block' : 'none';
-  document.getElementById('pane-vip').style.display = name === 'vip' ? 'block' : 'none';
-});
-
-/* ---- 播放器 ---- */
-radioAudio.addEventListener('ended', function(){ plAdvanced(1); });
-radioAudio.addEventListener('error', function(){
-  if(PLIdx >= 0 && PL[PLIdx]) toast('这首歌放不出来，跳过：' + PL[PLIdx].name);
-  setTimeout(function(){ if(PL.length > 1) plAdvanced(1); }, 700);
-});
-radioAudio.addEventListener('play', radioRender);
-radioAudio.addEventListener('pause', radioRender);
-
-document.getElementById('radio-prev').addEventListener('click', function(){ plAdvanced(-1); });
-document.getElementById('radio-next').addEventListener('click', function(){ plAdvanced(1); });
-radioPlayEl.addEventListener('click', function(){
-  if(stIdx >= 0){ radioStopSynth(); radioRender(); return; }
-  if(!radioAudio.paused){ radioAudio.pause(); return; }
-  if(PLIdx < 0 && PL.length) plPlay(0);
-  else if(PLIdx >= 0) radioAudio.play().catch(function(){});
-});
 radioVolEl.addEventListener('input', function(){
   radioVolume = (+radioVolEl.value) / 100;
   radioAudio.volume = radioVolume;
@@ -2501,7 +2277,7 @@ radioVolEl.addEventListener('input', function(){
   try{ localStorage.setItem('arena_vol', String(radioVolume)); }catch(e){}
 });
 
-/* ---- 窗口：显示/最小化/拖动 ---- */
+/* 窗口：最小化 / 拖动 / 记忆 */
 function radioSavePos(){
   const r = radioEl.getBoundingClientRect();
   try{ localStorage.setItem('arena_radio_pos', JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) })); }catch(e){}
@@ -2526,8 +2302,7 @@ try{ if(localStorage.getItem('arena_radio_min') === '1') radioSetMin(true); }cat
 document.getElementById('radio-min').addEventListener('click', function(e){ e.stopPropagation(); radioSetMin(!radioMin); });
 document.getElementById('radio-close').addEventListener('click', function(){
   radioEl.classList.remove('show');
-  radioStopSynth();
-  try{ radioAudio.pause(); }catch(e){}
+  radioStopSynth(); radioRender(); vipStopFrame();
 });
 radioBtn.addEventListener('click', function(){ radioEl.classList.toggle('show'); });
 
@@ -2550,43 +2325,10 @@ radioHead.addEventListener('pointermove', function(e){
 radioHead.addEventListener('pointerup', function(){ if(rDrag){ rDrag = false; radioSavePos(); } });
 radioHead.addEventListener('pointercancel', function(){ if(rDrag){ rDrag = false; radioSavePos(); } });
 
-/* ---- 初始化：合并本地文件 + 恢复歌单 ---- */
-plLoad();
+/* 初始化 */
 radioRenderStns();
-document.getElementById('radio-stns').addEventListener('click', function(e){
-  const b = e.target.closest('button[data-st]');
-  if(!b) return;
-  const i = +b.getAttribute('data-st');
-  if(i === stIdx){ radioStopSynth(); radioRender(); }
-  else { try{ radioAudio.pause(); }catch(err){} radioPlayStation(i); }
-});
 vipRender();
-if(!PL.length){
-  fetch('/music/list').then(function(r){ return r.json(); }).then(function(d){
-    const files = (d && d.files) || [];
-    for(let i=0;i<files.length;i++){
-      PL.push({ id:'f' + i, name: files[i].replace(/\.[^.]+$/, ''), src:'/music/' + encodeURIComponent(files[i]), on:true, sel:false });
-    }
-    if(files.length){ plSave(); plRender(); }
-  }).catch(function(){});
-}
-plRender();
 radioRender();
-const perfStateEl = document.getElementById('perf-state');
-document.getElementById('perf-toggle').addEventListener('click', ()=>{
-  perfOn = !perfOn;
-  perfStateEl.textContent = perfOn ? '开' : '关';
-  if(perfOn) startPerfReport(); else stopPerfReport();
-  toast(perfOn ? '性能监控已开启，玩 30 秒' : '性能监控已关闭');
-});
-
-muteBtn.addEventListener('click', ()=>{
-  muted = !muted;
-  muteBtn.textContent = muted ? '♪ 声音关' : '♪ 声音开';
-  radioAudio.muted = muted;   // 电台跟着静音
-  if(stGain) stGain.gain.value = muted ? 0 : radioVolume * 0.5;
-  try{ localStorage.setItem('arena_mute', muted ? '1' : '0'); }catch(e){}
-});
 
 /* ---------- 界面绑定 ---------- */
 modeSelect.addEventListener('click', function(e){
