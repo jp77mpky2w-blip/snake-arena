@@ -132,6 +132,18 @@ function readJson(req, cb) {
 }
 
 const ADMIN_KEY = process.env.ADMIN_KEY || '888888';
+
+// 高雅音乐：只有输入管理员密码才下发
+const PREMIUM_TRACKS = [
+  { name: 'Super Mega Gay',          id: '3462300238' },
+  { name: 'A Pretty Good Day',       id: '3462300226' },
+  { name: 'Amazing Nipple',          id: '3462300227' },
+  { name: 'Apple at Breakfast',      id: '3462299284' },
+  { name: 'Belly Button Bluetooth',  id: '3462300229' },
+  { name: 'I Trip On Them',          id: '3462300233' },
+  { name: 'Nice to Meet You, Roach', id: '3462299291' },
+  { name: 'The Forest of My Soul',   id: '3462299296' }
+];
 const CODES_FILE = path.join(ROOT, 'codes.json');
 let codes = {};
 try { codes = JSON.parse(fs.readFileSync(CODES_FILE, 'utf8')) || {}; } catch (e) { codes = {}; }
@@ -182,6 +194,20 @@ const server = http.createServer((req, res) => {
       res.writeHead(204); res.end();
     });
     return;
+  }
+
+  if (p === '/music/premium') {
+    const ok = url.searchParams.get('key') === ADMIN_KEY;
+    if (!ok) {
+      // 轻微延迟，防止暴力试密码
+      setTimeout(() => {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false }));
+      }, 400);
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true, list: PREMIUM_TRACKS }));
   }
 
   if (p === '/admin/login' && req.method === 'POST') {
