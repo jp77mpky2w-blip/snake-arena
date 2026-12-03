@@ -405,6 +405,11 @@
 <button class="mute" id="mute">♪ 声音开</button>
 <div class="toast" id="toast"></div>
 <div id="perf"></div>
+<button id="perf-copy" style="display:none;position:fixed;left:14px;top:14px;z-index:71;
+  font:600 10px/1 system-ui;letter-spacing:.12em;padding:7px 12px;border-radius:9px;cursor:pointer;
+  color:#cfe8ff;background:rgba(10,24,40,.9);border:1px solid rgba(120,200,255,.28);font-family:inherit">
+  复制诊断
+</button>
 <div class="banner" id="banner"></div>
 <div class="countdown" id="countdown"></div>
 
@@ -5253,8 +5258,37 @@ setInterval(function(){
   if(prev) jitter = jitter*0.9;
 }, 2000);
 
+function perfSnapshot(){
+  const host = (ws && ws.url) ? ws.url.replace(/^wss?:\/\//, '').split('/')[0] : '-';
+  return [
+    'RTT ' + rtt.toFixed(0) + 'ms | jitter ' + jitter.toFixed(0) + 'ms | ' +
+      snapRate + ' 快照/s | 预测 ' + (predEnabled ? (PRED.on ? 'on' : 'idle') : 'off'),
+    'FPS ' + fpsShow + ' | update ' + updMs.toFixed(2) + 'ms | render ' + rndMs.toFixed(2) + 'ms',
+    '模式 ' + gameMode + ' | 状态 ' + status + ' | 阶段 ' + (round.ph || '-'),
+    '蛇数 ' + ((snaps.length && snaps[snaps.length-1].d.s) ? snaps[snaps.length-1].d.s.length : 0) +
+      ' | 光点 ' + orbs.length,
+    'host ' + host
+  ].join('\n');
+}
+const perfCopyBtn = document.getElementById('perf-copy');
+if(perfCopyBtn){
+  perfCopyBtn.addEventListener('click', function(){
+    const txt = perfSnapshot();
+    const done = function(){ perfCopyBtn.textContent = '已复制'; setTimeout(function(){ perfCopyBtn.textContent = '复制诊断'; }, 1400); };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done, function(){ toast('复制失败，请手动选择'); });
+    }else{
+      const ta = document.createElement('textarea');
+      ta.value = txt; document.body.appendChild(ta); ta.select();
+      try{ document.execCommand('copy'); done(); }catch(e){ toast('复制失败'); }
+      document.body.removeChild(ta);
+    }
+  });
+}
+
 function updatePerf(list){
   const el = document.getElementById('perf');
+  if(perfCopyBtn) perfCopyBtn.style.display = perfOn ? 'block' : 'none';
   if(!perfOn){ el.classList.remove('show'); return; }
   el.classList.add('show');
   let nodes = 0, alive = 0;
