@@ -196,6 +196,29 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 音频代理：网易云直链会 302 到 http，HTTPS 页面会被拦截，这里转成同源流
+  if (p === '/music/stream') {
+    const id = (url.searchParams.get('id') || '').replace(/\D/g, '');
+    if (!id) { res.writeHead(400); return res.end('bad id'); }
+    const up = 'https://music.163.com/song/media/outer/url?id=' + id + '.mp3';
+    const hdrs = { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://music.163.com/' };
+    if (req.headers.range) hdrs['Range'] = req.headers.range;
+    fetch(up, { headers: hdrs, redirect: 'follow' }).then(async function(r){
+      if (!r.ok || !r.body) { res.writeHead(502); return res.end('upstream ' + r.status); }
+      const h = {
+        'Content-Type': r.headers.get('content-type') || 'audio/mpeg',
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store'
+      };
+      const cr = r.headers.get('content-range'); if (cr) h['Content-Range'] = cr;
+      const cl = r.headers.get('content-length'); if (cl) h['Content-Length'] = cl;
+      res.writeHead(r.status === 206 ? 206 : 200, h);
+      const { Readable } = require('stream');
+      Readable.fromWeb(r.body).pipe(res);
+    }).catch(function(){ try{ res.writeHead(502); res.end('fail'); }catch(e){} });
+    return;
+  }
+
   if (p === '/music/premium') {
     const ok = url.searchParams.get('key') === ADMIN_KEY;
     if (!ok) {

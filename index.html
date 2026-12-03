@@ -208,6 +208,12 @@
   .radio .emb{margin-top:12px;padding-top:12px;border-top:1px solid rgba(120,190,235,.12)}
   .radio .emb .lab{font:600 9px/1 system-ui;letter-spacing:.22em;color:rgba(140,190,235,.55);margin-bottom:7px}
   .radio .emb .row{display:flex;gap:6px;margin-bottom:8px}
+  .radio .row input{flex:1;min-width:0;padding:8px 10px;border-radius:9px;font-family:inherit;font-size:11px;
+    color:#dcecff;background:rgba(14,28,46,.9);border:1px solid rgba(120,190,235,.18);outline:none}
+  .radio .row input:focus{border-color:rgba(110,210,255,.45)}
+  .radio .row input::placeholder{color:rgba(140,185,230,.35)}
+  .radio .row button{padding:8px 12px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:11px;
+    color:#cfe8ff;background:rgba(30,52,78,.85);border:1px solid rgba(120,190,235,.2)}
   .radio .emb input{flex:1;min-width:0;padding:8px 10px;border-radius:9px;font-family:inherit;font-size:11px;
     color:#dcecff;background:rgba(14,28,46,.9);border:1px solid rgba(120,190,235,.18);outline:none}
   .radio .emb input::placeholder{color:rgba(140,185,230,.35)}
@@ -2245,7 +2251,7 @@ function neteaseId(v){
 }
 function plSrc(t){
   if(t.src) return t.src;
-  return 'https://music.163.com/song/media/outer/url?id=' + encodeURIComponent(t.id) + '.mp3';
+  return '/music/stream?id=' + encodeURIComponent(t.id);
 }
 
 function plRender(){
@@ -2262,6 +2268,17 @@ function plRender(){
   plListEl.innerHTML = html || '<li style="opacity:.45;cursor:default">歌单是空的，下面粘贴链接添加</li>';
   const mb = document.querySelectorAll('#pl-modes .mbtn');
   for(let i=0;i<mb.length;i++) mb[i].classList.toggle('on', mb[i].getAttribute('data-plmode') === PLMode);
+}
+
+function radioRenderStns(){
+  const el = document.getElementById('radio-stns');
+  if(!el) return;
+  let html = '';
+  for(let i=0;i<STATIONS.length;i++){
+    html += '<button data-st="' + i + '" class="' + (i === stIdx ? 'on' : '') + '">' +
+            STATIONS[i].name + '</button>';
+  }
+  el.innerHTML = html;
 }
 
 function radioRender(){
@@ -2570,6 +2587,43 @@ muteBtn.addEventListener('click', ()=>{
   if(stGain) stGain.gain.value = muted ? 0 : radioVolume * 0.5;
   try{ localStorage.setItem('arena_mute', muted ? '1' : '0'); }catch(e){}
 });
+
+/* ---------- 界面绑定 ---------- */
+modeSelect.addEventListener('click', function(e){
+  const b = e.target.closest('.mcard');
+  if(!b) return;
+  if(status === 'connecting' || status === 'playing') return;
+  const mode = b.getAttribute('data-mode');
+  if(!mode) return;
+  if(mode === 'normal') startOffline();
+  else connect(mode);
+});
+
+gearBtn.addEventListener('click', function(){ toggleSettings(); });
+setClose.addEventListener('click', function(){ toggleSettings(false); });
+
+muteBtn.addEventListener('click', function(){
+  muted = !muted;
+  muteBtn.textContent = muted ? '♪ 声音关' : '♪ 声音开';
+  radioAudio.muted = muted;
+  if(stGain) stGain.gain.value = muted ? 0 : radioVolume * 0.5;
+  try{ localStorage.setItem('arena_mute', muted ? '1' : '0'); }catch(e){}
+});
+
+ovBtn.addEventListener('click', function(){
+  const retry = ovBtn.dataset.retry;
+  if(retry){
+    hideOverlay();
+    if(retry === 'normal') startOffline(); else connect(retry);
+    return;
+  }
+  hideOverlay();
+});
+
+var _be = document.getElementById('btn-exit');
+if(_be) _be.addEventListener('click', function(){ if(status === 'playing') exitToMenu(); });
+var _bp = document.getElementById('btn-pause');
+if(_bp) _bp.addEventListener('click', function(){ if(status === 'playing') togglePause(); });
 
 /* ---------- 主循环 ---------- */
 let last = performance.now();
